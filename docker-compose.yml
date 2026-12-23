@@ -1,0 +1,37 @@
+# Needs a .env file with POSTGRES_PASSWORD, SETUP_CODE and APP_URL. Put an HTTPS proxy in front of port 4000.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fluir
+      POSTGRES_DB: fluir_erp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fluir -d fluir_erp"]
+      interval: 5s
+      retries: 12
+  erp:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      # Use only letters and digits in the password, because it is part of this address.
+      DATABASE_URL: postgres://fluir:${POSTGRES_PASSWORD}@db:5432/fluir_erp
+      SETUP_CODE: ${SETUP_CODE:?Set SETUP_CODE in .env}
+      APP_URL: ${APP_URL:-}
+      SECURE_COOKIES: "true"
+      TRUST_PROXY: "true"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    ports: ["127.0.0.1:4000:4000"]
+    volumes: [erpdata:/data]
+volumes:
+  pgdata:
+  erpdata:

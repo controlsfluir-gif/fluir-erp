@@ -1,0 +1,54 @@
+# Render Blueprint: one web service, one PostgreSQL database, one disk for documents and backups.
+# Names, regions and the database version cannot be changed after creation.
+databases:
+  - name: fluir-erp-db
+    databaseName: fluir_erp
+    user: fluir
+    region: singapore
+    plan: 0.1c-256mb
+    postgresMajorVersion: "19"
+    diskSizeGB: 5
+    ipAllowList: [] # reachable only from the ERP, never from the internet
+
+services:
+  - type: web
+    name: fluir-erp
+    runtime: node
+    region: singapore
+    plan: 0.5c-512mb
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off" # update when you choose: Manual Deploy in the dashboard
+    disk:
+      name: erp-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_VERSION
+        value: 24.21.0
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: BACKUP_KEEP
+        value: "7" # on the server; the copy on your own computer keeps more
+      - key: BACKUP_LINK
+        value: "true"
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: CLIENT_IP_HEADER # Render's traffic arrives through Cloudflare, which sets this
+        value: cf-connecting-ip
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fluir-erp-db
+          property: connectionString
+      # Secrets made by Render. Read them under Environment in the dashboard.
+      - key: SETUP_CODE
+        generateValue: true
+      - key: TRANSFER_TOKEN
+        generateValue: true
