@@ -1,0 +1,20 @@
+// Checks that the figures of a running demo server agree with each other: node tests/tieout.mjs
+const base = (process.argv[2] || 'http://127.0.0.1:4100') + '/api', H = { 'X-Requested-With': 'fluir-erp' };
+const { demoLogins } = await (await fetch(base + '/session')).json();
+const r = await fetch(base + '/login', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(demoLogins.find((l) => l.role === 'director')) }), cookie = r.headers.get('set-cookie').split(';')[0];
+const get = async (u) => { const x = await fetch(base + u, { headers: { ...H, cookie } }), b = await x.json(); if (!x.ok) throw new Error(`${u}: ${b.error}`); return b; };
+const all = async (e, q = '') => { const out = []; for (let page = 1; ; page++) { const l = await get(`/records/${e}?size=100&page=${page}${q}`); out.push(...l.rows); if (out.length >= l.total || !l.rows.length) return out; } };
+const m = await get('/meta'), q = `from=${m.fyStart}&to=${m.today}`, sum = (a, f) => Math.round(a.reduce((s, x) => s + Number(x[f] || 0), 0) * 100) / 100;
+let failed = 0; const same = (what, a, b) => { const ok = Math.abs(a - b) < 0.01; if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${a} / ${b}`); };
+const tb = await get(`/reports/trial-balance?to=${m.today}`), rows = tb.sections[0].rows, tot = rows.at(-1);
+if (process.argv.includes('--show')) console.log(JSON.stringify(rows.slice(0, 40)));
+same('Trial balance debit / credit', tot.debit, tot.credit);
+const bal = (code) => { const x = rows.find((r) => String(r.account ?? r.code ?? r.name).startsWith(code)); return x ? Math.round(((x.debit || 0) - (x.credit || 0)) * 100) / 100 : 0; };
+const bs = await get(`/reports/balance-sheet?to=${m.today}`), f = (rep, n, s) => rep.sections[s].rows.find((r) => r.name === n);
+same('Balance sheet assets / liabilities and equity', f(bs, 'Total assets', 0).amount, f(bs, 'Total liabilities and equity', 1).amount);
+const [inv, bills, items, banks, rec, pay] = await Promise.all(['sales_invoices', 'purchase_invoices', 'items', 'bank_accounts', 'receipts', 'vendor_payments'].map((e) => all(e).catch((x) => (console.log(e, x.message), []))));
+same('Stock value in items / ledger 1200', sum(items, 'stock_value'), bal('1200'));
+same('Bank and cash balances / ledger 1000', sum(banks, 'balance'), bal('1000'));
+same('Open invoices less advances held / ledger 1100', Math.round((sum(inv, 'outstanding') - sum(rec, 'unallocated')) * 100) / 100, bal('1100'));
+same('Open bills less advances paid / ledger 2000', Math.round((sum(pay, 'unallocated') - sum(bills, 'outstanding')) * 100) / 100, bal('2000'));
+process.exitCode = failed ? 1 : 0;
